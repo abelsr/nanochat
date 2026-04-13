@@ -100,6 +100,36 @@ The important thing to note is that nanochat is written and configured around on
 
 The script [runs/runcpu.sh](runs/runcpu.sh) shows a very simple example of running on CPU or Apple Silicon. It dramatically shrinks the LLM that is being trained to make things fit into a reasonable time interval of a few ten minutes of training. You will not get strong results in this way.
 
+## Architecture & Design
+
+nanochat is designed to be modular and easy to extend. Recent refactoring has introduced a more robust architecture based on Pydantic for configuration and a unified Trainer for training logic.
+
+### Component Diagram
+
+```mermaid
+graph TD
+    Config[nanochat/config.py<br/>Pydantic Models] --> GPT[nanochat/gpt.py<br/>Transformer Model]
+    Config --> Trainer[nanochat/trainer.py<br/>Unified Trainer]
+    Config --> Optimizer[nanochat/optimizer_config.py<br/>Optimizer Factory]
+    
+    GPT --> Trainer
+    Optimizer --> Trainer
+    Schedulers[nanochat/schedulers.py<br/>LR/Mom/WD] --> Trainer
+    
+    Trainer --> Scripts[scripts/base_train.py<br/>scripts/chat_sft.py<br/>scripts/chat_rl.py]
+    
+    Engine[nanochat/engine.py<br/>Inference Engine] --> Tools[nanochat/tools/calculator.py]
+    GPT --> Engine
+```
+
+### Key Improvements
+
+- **Pydantic Configuration**: All hyperparameters are now validated and managed through Pydantic models. This ensures type safety and allows for easy serialization to YAML/JSON for experiment tracking.
+- **Unified Trainer**: Training logic (gradient accumulation, scaling, logging, checkpointing) is centralized in a `Trainer` class, reducing code duplication across Pretraining, SFT, and RL scripts.
+- **Decoupled Optimizer**: The model no longer knows how to create its own optimizer. Instead, a centralized factory in `optimizer_config.py` handles param grouping and initialization based on the model architecture.
+- **Modular Schedulers**: Learning rate, Muon momentum, and weight decay scheduling are now encapsulated in dedicated classes in `schedulers.py`.
+- **Safe Tool Execution**: The calculator tool is moved out of the inference engine into a dedicated `tools/` package.
+
 ## Precision / dtype
 
 nanochat does not use `torch.amp.autocast`. Instead, precision is managed explicitly through a single global `COMPUTE_DTYPE` (defined in `nanochat/common.py`). By default this is auto-detected based on your hardware:
@@ -146,17 +176,24 @@ I've published a number of guides that might contain helpful information, most r
 │   ├── __init__.py                 # empty
 │   ├── checkpoint_manager.py       # Save/Load model checkpoints
 │   ├── common.py                   # Misc small utilities, quality of life
+│   ├── config.py                   # Pydantic models for all configurations
 │   ├── core_eval.py                # Evaluates base model CORE score (DCLM paper)
 │   ├── dataloader.py               # Tokenizing Distributed Data Loader
 │   ├── dataset.py                  # Download/read utils for pretraining data
 │   ├── engine.py                   # Efficient model inference with KV Cache
 │   ├── execution.py                # Allows the LLM to execute Python code as tool
-│   ├── gpt.py                      # The GPT nn.Module Transformer
+│   ├── gpt.py                      # The GPT nn.Module Transformer (cleaner)
 │   ├── logo.svg
 │   ├── loss_eval.py                # Evaluate bits per byte (instead of loss)
 │   ├── optim.py                    # AdamW + Muon optimizer, 1GPU and distributed
+│   ├── optimizer_config.py         # Centralized optimizer creation logic
 │   ├── report.py                   # Utilities for writing the nanochat Report
+│   ├── schedulers.py               # LR, Momentum and Weight Decay schedulers
 │   ├── tokenizer.py                # BPE Tokenizer wrapper in style of GPT-4
+│   ├── tools                       # Specialized tools for the LLM
+│   │   ├── __init__.py
+│   │   └── calculator.py           # Safe Python execution tool
+│   ├── trainer.py                  # Unified Trainer for Pretraining, SFT and RL
 │   └── ui.html                     # HTML/CSS/JS for nanochat frontend
 ├── pyproject.toml
 ├── runs
